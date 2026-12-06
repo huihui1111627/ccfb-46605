@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GuideFlow · 单连接多请求复用仿真台</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">MX</span>
+    <div>
+      <h1>景区讲解器 · 单连接多路复用协议仿真台</h1>
+      <p>自定义二进制分帧 · 带宽/延迟本地模拟 · 接收余量 / 依赖权重 / 取消 / 语言替代 / 主动推送 / 提示头与尾部字段</p>
+    </div>
+  </div>
+  <div class="global-stats" id="globalStats">
+    <div class="gstat"><span class="gv" id="stConns">–</span><span class="gl">连接</span></div>
+    <div class="gstat"><span class="gv" id="stActive">–</span><span class="gl">进行中请求</span></div>
+    <div class="gstat ok"><span class="gv" id="stDone">–</span><span class="gl">完成/逐字节校验</span></div>
+    <div class="gstat warn"><span class="gv" id="stCancel">–</span><span class="gl">取消/替代</span></div>
+    <div class="gstat"><span class="gv" id="stPush">–</span><span class="gl">推送 受/拒</span></div>
+    <div class="gstat"><span class="gv" id="stIdle">–</span><span class="gl">干等占比</span></div>
+    <div class="gstat audit"><span class="badge" id="auditBadge">对账…</span><span class="gl">两端计数</span></div>
+    <div class="gstat"><span class="dot" id="sseDot"></span><span class="gl" id="sseText">连接中</span></div>
+  </div>
+</header>
+
+<main class="layout">
+  <aside class="panel conn-panel">
+    <div class="panel-head">
+      <h2>讲解器连接 <span class="count" id="connCount">0</span></h2>
+      <input id="connSearch" class="search" placeholder="搜索设备 / 连接号…">
+    </div>
+    <div class="conn-list" id="connList"></div>
+  </aside>
+
+  <section class="center-col">
+    <div class="panel toolbar" id="toolbar" style="display:none">
+      <div class="tb-title">
+        <h2 id="tbConn">–</h2>
+        <span class="muted" id="tbDevice"></span>
+        <span class="tag" id="tbProfile"></span>
+      </div>
+      <div class="tb-controls">
+        <label>带宽
+          <select id="linkRate">
+            <option value="64000">64 kbps</option>
+            <option value="128000">128 kbps</option>
+            <option value="256000">256 kbps</option>
+            <option value="512000">512 kbps</option>
+            <option value="1000000">1 Mbps</option>
+            <option value="2000000">2 Mbps</option>
+            <option value="4000000">4 Mbps</option>
+          </select>
+        </label>
+        <label>延迟ms <input id="linkLat" type="number" min="0" max="1000" step="10" value="80" style="width:72px"></label>
+        <button class="btn" id="applyLink">应用链路</button>
+        <span class="sep"></span>
+        <label>推送策略
+          <select id="pushPolicy">
+            <option value="missing-only">仅缺资源时接受</option>
+            <option value="accept-all">全部接受</option>
+            <option value="reject-all">全部拒收</option>
+          </select>
+        </label>
+        <span class="sep"></span>
+        <label>切换语言
+          <select id="switchLang">
+            <option value="zh">中文</option>
+            <option value="en">English</option>
+            <option value="ja">日本語</option>
+            <option value="fr">Français</option>
+          </select>
+        </label>
+        <button class="btn primary" id="doSwitch">声明新组替代</button>
+        <button class="btn" id="doPush">推送字幕</button>
+      </div>
+      <div class="tb-metrics" id="tbMetrics"></div>
+    </div>
+
+    <div class="panel streams-panel">
+      <div class="panel-head"><h2>本连接上同时进行的请求</h2><span class="muted small">点击请求卡片查看头部交付顺序</span></div>
+      <div class="groups-box" id="groupsBox"></div>
+      <div class="stream-list" id="streamList"></div>
+    </div>
+
+    <div class="panel trace-panel">
+      <div class="panel-head">
+        <h2>帧在单条连接上的实际交错顺序</h2>
+        <div class="legend" id="legend"></div>
+      </div>
+      <div class="canvas-wrap"><canvas id="timeline"></canvas></div>
+      <div class="frame-table-wrap">
+        <table class="frame-table">
+          <thead><tr><th>t(s)</th><th>方向</th><th>帧类型</th><th>流</th><th>载荷B</th><th>帧B</th><th>发送耗时ms</th></tr></thead>
+          <tbody id="frameBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <aside class="side-col">
+    <div class="panel audit-panel">
+      <div class="panel-head"><h2>接收能力对账</h2></div>
+      <div id="auditBody" class="audit-body">加载中…</div>
+    </div>
+
+    <div class="panel header-panel">
+      <div class="panel-head"><h2>上层头部交付顺序</h2></div>
+      <div id="headerBody" class="header-body">
+        <p class="muted small">选择一个请求卡片后，这里按到达顺序展示 HINT 临时提示头、正式 HEADERS 与 TRAILER 尾部字段（含校验结果）。</p>
+      </div>
+    </div>
+
+    <div class="panel cases-panel">
+      <div class="panel-head"><h2>七项特性自测用例</h2></div>
+      <button class="btn primary block" id="runCases">在本进程运行隔离用例</button>
+      <div id="casesResult" class="cases-result"></div>
+      <p class="muted small">数百台固定种子全量自测请运行：<code>go run ./cmd/selfcheck -n 300 -seed 20261204</code></p>
+    </div>
+
+    <div class="panel help-panel">
+      <div class="panel-head"><h2>协议要点</h2></div>
+      <ul class="help">
+        <li>18 字节定长头：Magic/版本/类型/标志/流ID/长度/载荷CRC32。</li>
+        <li>接收方维护绝对余量 M = 已消费 + 接收余量 B；WINDOW_SET 携带 M 与已收字节。</li>
+        <li>发送方额度 = M − 已发；调低 B 可使额度为负，调度器停发，直到重新放开。</li>
+        <li>同优先级按权重加权轮转；高优先级音频最多等一个 2KB 帧的串行时间。</li>
+        <li>取消/替代后在路上的字节仍计入 Received，两端按流对账到相等。</li>
+      </ul>
+    </div>
+  </aside>
+</main>
+
+<script src="/app.js"></script>
+</body>
+</html>

@@ -16,3 +16,8 @@ node_modules/
 __pycache__/
 .venv/
 venv/
+
+# GuideFlow local run artifacts
+/guide-out/
+/guide-out-sw/
+*.test
